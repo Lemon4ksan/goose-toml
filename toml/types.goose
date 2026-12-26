@@ -7,10 +7,10 @@ namespace toml;
 
 import std;
 
-const TOML_NODE_NONE: u32 = 0xFFFFFFFF;
-const TOML_HT_EMPTY:  u32 = 0xFFFFFFFF;
-const TOML_MAX_DEPTH: u8  = 8;
-const TOML_MAX_SEGS:  i64 = 8;
+const NODE_NONE: u32 = 0xFFFFFFFF;
+const HT_EMPTY:  u32 = 0xFFFFFFFF;
+const MAX_DEPTH: u8  = 8;
+const MAX_SEGS:  i64 = 8;
 
 // Zero-copy byte span referencing a flat byte buffer or string pool.
 struct StrSpan {
@@ -86,15 +86,15 @@ checkfree fn json_append_escaped(dst: u8[>..]&, s: const u8[:]) {
     dst.push('"');
 }
 
-// Bitflags for `TOML_BYTE_CLASS[256]`.
-const TOML_CLS_BARE:  u8 = 1 << 0; // A-Za-z0-9_-
-const TOML_CLS_WS:    u8 = 1 << 1; // ' ', '\t'
-const TOML_CLS_DIGIT: u8 = 1 << 2; // 0-9
-const TOML_CLS_HEX:   u8 = 1 << 3; // 0-9A-Fa-f
-const TOML_CLS_CTRL:  u8 = 1 << 4; // 0x00..0x08, 0x0B..0x1F, 0x7F
+// Bitflags for `BYTE_CLASS[256]`.
+const CLS_BARE:  u8 = 1 << 0; // A-Za-z0-9_-
+const CLS_WS:    u8 = 1 << 1; // ' ', '\t'
+const CLS_DIGIT: u8 = 1 << 2; // 0-9
+const CLS_HEX:   u8 = 1 << 3; // 0-9A-Fa-f
+const CLS_CTRL:  u8 = 1 << 4; // 0x00..0x08, 0x0B..0x1F, 0x7F
 
 // Compile-time 256-entry byte classification LUT for checkfree TOML scanning.
-const TOML_BYTE_CLASS: u8[256] = [
+const BYTE_CLASS: u8[256] = [
     // 0x00..0x0F (0x09='\t' WS, 0x0A='\n' ok, 0x0D='\r' handled explicitly)
     0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x10,
     0x10, 0x02, 0x00, 0x10, 0x10, 0x00, 0x10, 0x10,
@@ -138,7 +138,7 @@ const TOML_BYTE_CLASS: u8[256] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-enum TomlError {
+enum Error {
     Ok,
     InputTooLarge,
     InvalidUtf8,
@@ -162,7 +162,7 @@ enum TomlError {
     ArrayLimitExceeded,
 }
 
-fn toml_error_name(err: TomlError) -> const u8[:] {
+fn error_name(err: Error) -> const u8[:] {
     match err {
         Ok => { return "Ok"; },
         InputTooLarge => { return "InputTooLarge"; },
@@ -188,7 +188,7 @@ fn toml_error_name(err: TomlError) -> const u8[:] {
     }
 }
 
-struct TomlLimits {
+struct Limits {
     max_input_bytes: u32 = 262144,
     max_nodes:       u32 = 8192,
     max_keys:        u32 = 4096,
@@ -198,7 +198,7 @@ struct TomlLimits {
     max_array_elems: u16 = 2048,
 }
 
-enum TomlValKind {
+enum ValKind {
     Table,
     Array,
     String,
@@ -208,7 +208,7 @@ enum TomlValKind {
 }
 
 // Tracks TOML 1.0 table immutability and re-opening rules without extra allocations.
-enum TomlTableOrigin {
+enum TableOrigin {
     None,
     Root,
     Implicit,       // intermediate segment of [a.b]; can be opened once by [a] or dotted inside [a]
@@ -218,52 +218,52 @@ enum TomlTableOrigin {
     ArrayOfTables,  // parent array created by [[a.b]]; cannot become scalar/table
 }
 
-struct TomlNode {
-    kind:         TomlValKind     = TomlValKind.Table,
-    origin:       TomlTableOrigin = TomlTableOrigin.None,
-    parent:       u32             = TOML_NODE_NONE,
-    first_child:  u32             = TOML_NODE_NONE,
-    last_child:   u32             = TOML_NODE_NONE,
-    next_sibling: u32             = TOML_NODE_NONE,
-    child_count:  u32             = 0,
-    key_off:      u32             = 0,
-    key_len:      u32             = 0,
-    str_off:      u32             = 0,
-    str_len:      u32             = 0,
-    int_val:      i64             = 0,
-    flt_val:      f64             = 0.0,
-    bool_val:     bool            = false,
-    line:         u32             = 0,
-    col:          u16             = 0,
+struct Node {
+    kind:         ValKind     = ValKind.Table,
+    origin:       TableOrigin = TableOrigin.None,
+    parent:       u32         = NODE_NONE,
+    first_child:  u32         = NODE_NONE,
+    last_child:   u32         = NODE_NONE,
+    next_sibling: u32         = NODE_NONE,
+    child_count:  u32         = 0,
+    key_off:      u32         = 0,
+    key_len:      u32         = 0,
+    str_off:      u32         = 0,
+    str_len:      u32         = 0,
+    int_val:      i64         = 0,
+    flt_val:      f64         = 0.0,
+    bool_val:     bool        = false,
+    line:         u32         = 0,
+    col:          u16         = 0,
 }
 
 // Open-addressing hash slot mapping (parent_node, fnv1a_key) -> child_node for O(1) lookup.
-struct TomlKeySlot {
-    parent: u32 = TOML_NODE_NONE,
+struct KeySlot {
+    parent: u32 = NODE_NONE,
     hash:   u32 = 0,
-    node:   u32 = TOML_HT_EMPTY,
+    node:   u32 = HT_EMPTY,
 }
 
 // Iterative value-parsing stack frame (fixed array, zero recursion).
-struct TomlParseFrame {
-    container_nid: u32  = TOML_NODE_NONE,
+struct ParseFrame {
+    container_nid: u32  = NODE_NONE,
     is_inline_tbl: bool = false,
     expect_sep:    bool = false,
 }
 
 // Single top-level non-nested root struct arena for parsed TOML / JSON documents.
-root struct TomlDoc {
-    nodes:     TomlNode[>..]    = [],
-    str_buf:   u8[>..]          = [],
-    key_ht:    TomlKeySlot[>..] = [],
-    key_count: u32              = 0,
-    err:       TomlError        = TomlError.Ok,
-    err_line:  u32              = 0,
-    err_col:   u32              = 0,
-    valid:     bool             = false,
+root struct Doc {
+    nodes:     Node[>..]    = [],
+    str_buf:   u8[>..]      = [],
+    key_ht:    KeySlot[>..] = [],
+    key_count: u32          = 0,
+    err:       Error        = Error.Ok,
+    err_line:  u32          = 0,
+    err_col:   u32          = 0,
+    valid:     bool         = false,
 }
 
-checkfree inline fn toml_fnv1a_32(parent: u32, key: const u8[:]) -> u32 {
+checkfree inline fn fnv1a_32(parent: u32, key: const u8[:]) -> u32 {
     var h: u32 = 2166136261 ^ parent;
     h = h * 16777619;
     for b in key {
@@ -272,7 +272,7 @@ checkfree inline fn toml_fnv1a_32(parent: u32, key: const u8[:]) -> u32 {
     return h;
 }
 
-checkfree fn toml_ht_target_cap(max_keys: u32) -> i64 {
+checkfree fn ht_target_cap(max_keys: u32) -> i64 {
     var want = (max_keys as u64) * 4;
     if want < 64 { want = 64; }
     if want > 65536 { want = 65536; }
@@ -284,31 +284,31 @@ checkfree fn toml_ht_target_cap(max_keys: u32) -> i64 {
 }
 
 // Resets `doc` to a fresh state with an empty root table at node index 0.
-checkfree fn toml_doc_reset(doc: TomlDoc&, limits: TomlLimits) {
+checkfree fn doc_reset(doc: Doc&, limits: Limits) {
     doc.nodes.clear();
     doc.str_buf.clear();
     doc.key_count = 0;
-    doc.err = TomlError.Ok;
+    doc.err = Error.Ok;
     doc.err_line = 0;
     doc.err_col = 0;
     doc.valid = false;
 
-    let want = toml_ht_target_cap(limits.max_keys);
+    let want = ht_target_cap(limits.max_keys);
     if doc.key_ht.len != want {
         doc.key_ht.clear();
         for _ in want {
-            doc.key_ht.push(TomlKeySlot { .. });
+            doc.key_ht.push(KeySlot { .. });
         }
     } else {
         for i in doc.key_ht.len {
-            doc.key_ht[i] = TomlKeySlot { .. };
+            doc.key_ht[i] = KeySlot { .. };
         }
     }
 
-    doc.nodes.push(TomlNode {
-        kind:   TomlValKind.Table,
-        origin: TomlTableOrigin.Root,
-        parent: TOML_NODE_NONE,
+    doc.nodes.push(Node {
+        kind:   ValKind.Table,
+        origin: TableOrigin.Root,
+        parent: NODE_NONE,
         line:   1,
         col:    1,
         ..
@@ -316,17 +316,17 @@ checkfree fn toml_doc_reset(doc: TomlDoc&, limits: TomlLimits) {
 }
 
 // Rollback helper invoked from `defer if !committed`: clears arena state while keeping error info.
-checkfree fn toml_clear_preserving_err(doc: TomlDoc&) {
+checkfree fn clear_preserving_err(doc: Doc&) {
     doc.nodes.clear();
     doc.str_buf.clear();
     doc.key_count = 0;
     doc.valid = false;
     for i in doc.key_ht.len {
-        doc.key_ht[i] = TomlKeySlot { .. };
+        doc.key_ht[i] = KeySlot { .. };
     }
 }
 
-checkfree inline fn toml_set_err(doc: TomlDoc&, err: TomlError, line: u32, col: u32) -> TomlError {
+checkfree inline fn set_err(doc: Doc&, err: Error, line: u32, col: u32) -> Error {
     doc.err = err;
     doc.err_line = line;
     doc.err_col = col;
@@ -334,17 +334,17 @@ checkfree inline fn toml_set_err(doc: TomlDoc&, err: TomlError, line: u32, col: 
 }
 
 // Looks up direct child `key` of table `parent_nid` in O(1) via `doc.key_ht`.
-checkfree fn toml_ht_find(doc: const TomlDoc&, parent_nid: u32, key: const u8[:]) -> u32 {
+checkfree fn ht_find(doc: const Doc&, parent_nid: u32, key: const u8[:]) -> u32 {
     let cap = doc.key_ht.len;
-    guard cap > 0 else { return TOML_NODE_NONE; }
+    guard cap > 0 else { return NODE_NONE; }
     let mask = (cap - 1) as u32;
-    let h = toml_fnv1a_32(parent_nid, key);
+    let h = fnv1a_32(parent_nid, key);
     var slot = (h & mask) as i64;
     for _ in cap {
-        guard slot >= 0 && slot < doc.key_ht.len else { return TOML_NODE_NONE; }
+        guard slot >= 0 && slot < doc.key_ht.len else { return NODE_NONE; }
         let s = doc.key_ht[slot];
-        if s.node == TOML_HT_EMPTY {
-            return TOML_NODE_NONE;
+        if s.node == HT_EMPTY {
+            return NODE_NONE;
         }
         if s.parent == parent_nid && s.hash == h {
             let ni = s.node as i64;
@@ -358,30 +358,30 @@ checkfree fn toml_ht_find(doc: const TomlDoc&, parent_nid: u32, key: const u8[:]
         }
         slot = ((slot as u32) + 1) & mask;
     }
-    return TOML_NODE_NONE;
+    return NODE_NONE;
 }
 
 // Inserts `(parent_nid, key) -> child_nid` into `doc.key_ht`; fails on duplicate or key ceiling.
-checkfree fn toml_ht_insert(
-    doc:        TomlDoc&,
+checkfree fn ht_insert(
+    doc:        Doc&,
     parent_nid: u32,
     key:        const u8[:],
     child_nid:  u32,
-    limits:     TomlLimits,
-) -> TomlError {
-    guard doc.key_count < limits.max_keys else { return TomlError.KeyLimitExceeded; }
+    limits:     Limits,
+) -> Error {
+    guard doc.key_count < limits.max_keys else { return Error.KeyLimitExceeded; }
     let cap = doc.key_ht.len;
-    guard cap > 0 else { return TomlError.KeyLimitExceeded; }
+    guard cap > 0 else { return Error.KeyLimitExceeded; }
     let mask = (cap - 1) as u32;
-    let h = toml_fnv1a_32(parent_nid, key);
+    let h = fnv1a_32(parent_nid, key);
     var slot = (h & mask) as i64;
     for _ in cap {
-        guard slot >= 0 && slot < doc.key_ht.len else { return TomlError.KeyLimitExceeded; }
+        guard slot >= 0 && slot < doc.key_ht.len else { return Error.KeyLimitExceeded; }
         let s = doc.key_ht[slot];
-        if s.node == TOML_HT_EMPTY {
-            doc.key_ht[slot] = TomlKeySlot { parent: parent_nid, hash: h, node: child_nid };
+        if s.node == HT_EMPTY {
+            doc.key_ht[slot] = KeySlot { parent: parent_nid, hash: h, node: child_nid };
             doc.key_count = doc.key_count + 1;
-            return TomlError.Ok;
+            return Error.Ok;
         }
         if s.parent == parent_nid && s.hash == h {
             let ni = s.node as i64;
@@ -389,58 +389,54 @@ checkfree fn toml_ht_insert(
                 let nd = doc.nodes[ni];
                 let ksp = StrSpan { off: nd.key_off, len: nd.key_len };
                 if span_slice(doc.str_buf[..], ksp) == key {
-                    return TomlError.DuplicateKey;
+                    return Error.DuplicateKey;
                 }
             }
         }
         slot = ((slot as u32) + 1) & mask;
     }
-    return TomlError.KeyLimitExceeded;
+    return Error.KeyLimitExceeded;
 }
 
 // Appends raw bytes into `doc.str_buf` respecting `limits.max_str_bytes`.
-checkfree fn toml_intern_bytes(
-    doc:    TomlDoc&,
-    data:   const u8[:],
-    limits: TomlLimits,
-) -> StrSpan, TomlError {
+checkfree fn intern_bytes(doc: Doc&, data: const u8[:], limits: Limits) -> StrSpan, Error {
     let off = doc.str_buf.len;
     let need = (off as u64) + (data.len as u64);
     guard need <= limits.max_str_bytes && need <= 0xFFFFFFFF else {
-        return StrSpan { .. }, TomlError.StringLimitExceeded;
+        return StrSpan { .. }, Error.StringLimitExceeded;
     }
     doc.str_buf.append(data);
-    return StrSpan { off: off as! u32, len: data.len as! u32 }, TomlError.Ok;
+    return StrSpan { off: off as! u32, len: data.len as! u32 }, Error.Ok;
 }
 
 // Allocates a new node and links it to `parent_nid`'s child linked list.
-checkfree fn toml_alloc_child(
-    doc:        TomlDoc&,
+checkfree fn alloc_child(
+    doc:        Doc&,
     parent_nid: u32,
-    node:       TomlNode,
-    limits:     TomlLimits,
-) -> u32, TomlError {
+    node:       Node,
+    limits:     Limits,
+) -> u32, Error {
     guard (doc.nodes.len as u64) < limits.max_nodes else {
-        return TOML_NODE_NONE, TomlError.NodeLimitExceeded;
+        return NODE_NONE, Error.NodeLimitExceeded;
     }
     let pi = parent_nid as i64;
     guard pi >= 0 && pi < doc.nodes.len else {
-        return TOML_NODE_NONE, TomlError.SyntaxError;
+        return NODE_NONE, Error.SyntaxError;
     }
-    if doc.nodes[pi].kind == TomlValKind.Array {
+    if doc.nodes[pi].kind == ValKind.Array {
         guard doc.nodes[pi].child_count < limits.max_array_elems else {
-            return TOML_NODE_NONE, TomlError.ArrayLimitExceeded;
+            return NODE_NONE, Error.ArrayLimitExceeded;
         }
     }
 
     let nid = doc.nodes.len as! u32;
     var n = node;
     n.parent = parent_nid;
-    n.next_sibling = TOML_NODE_NONE;
+    n.next_sibling = NODE_NONE;
     doc.nodes.push(n);
 
     let last = doc.nodes[pi].last_child;
-    if last == TOML_NODE_NONE {
+    if last == NODE_NONE {
         doc.nodes[pi].first_child = nid;
         doc.nodes[pi].last_child = nid;
     } else {
@@ -451,33 +447,33 @@ checkfree fn toml_alloc_child(
         doc.nodes[pi].last_child = nid;
     }
     doc.nodes[pi].child_count = doc.nodes[pi].child_count + 1;
-    return nid, TomlError.Ok;
+    return nid, Error.Ok;
 }
 
 // Inserts a keyed child node under table `parent_nid`.
-checkfree fn toml_add_keyed_child(
-    doc:        TomlDoc&,
+checkfree fn add_keyed_child(
+    doc:        Doc&,
     parent_nid: u32,
     key:        const u8[:],
-    node:       TomlNode,
-    limits:     TomlLimits,
-) -> u32, TomlError {
+    node:       Node,
+    limits:     Limits,
+) -> u32, Error {
     guard (key.len as u64) <= limits.max_key_len else {
-        return TOML_NODE_NONE, TomlError.KeyLimitExceeded;
+        return NODE_NONE, Error.KeyLimitExceeded;
     }
-    guard toml_ht_find(doc, parent_nid, key) == TOML_NODE_NONE else {
-        return TOML_NODE_NONE, TomlError.DuplicateKey;
+    guard ht_find(doc, parent_nid, key) == NODE_NONE else {
+        return NODE_NONE, Error.DuplicateKey;
     }
-    let ksp, kerr = toml_intern_bytes(doc, key, limits);
-    guard kerr == TomlError.Ok else { return TOML_NODE_NONE, kerr; }
+    let ksp, kerr = intern_bytes(doc, key, limits);
+    guard kerr == Error.Ok else { return NODE_NONE, kerr; }
 
     var n = node;
     n.key_off = ksp.off;
     n.key_len = ksp.len;
-    let nid, nerr = toml_alloc_child(doc, parent_nid, n, limits);
-    guard nerr == TomlError.Ok else { return TOML_NODE_NONE, nerr; }
+    let nid, nerr = alloc_child(doc, parent_nid, n, limits);
+    guard nerr == Error.Ok else { return NODE_NONE, nerr; }
 
-    let herr = toml_ht_insert(doc, parent_nid, key, nid, limits);
-    guard herr == TomlError.Ok else { return TOML_NODE_NONE, herr; }
-    return nid, TomlError.Ok;
+    let herr = ht_insert(doc, parent_nid, key, nid, limits);
+    guard herr == Error.Ok else { return NODE_NONE, herr; }
+    return nid, Error.Ok;
 }

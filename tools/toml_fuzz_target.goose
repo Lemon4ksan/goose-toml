@@ -24,37 +24,37 @@ fn fuzz_append_le_u32(dst: u8[>..]&, v: u32) {
 
 fn verify_one_toml_payload(
     payload: const u8[:],
-    doc1:    toml::TomlDoc&,
-    doc2:    toml::TomlDoc&,
+    doc1:    toml::Doc&,
+    doc2:    toml::Doc&,
     json1:   u8[>..]&,
     json2:   u8[>..]&,
-    tlim:    toml::TomlLimits,
+    tlim:    toml::Limits,
 ) -> bool {
-    let err = toml::toml_parse(doc1, payload, tlim);
-    if err != toml::TomlError.Ok {
+    let err = toml::parse(doc1, payload, tlim);
+    if err != toml::Error.Ok {
         return true;
     }
 
-    let jerr1 = toml::toml_doc_to_canonical_json(doc1, json1);
-    if jerr1 != toml::TomlError.Ok {
+    let jerr1 = toml::to_canonical_json(doc1, json1);
+    if jerr1 != toml::Error.Ok {
         write_stderr("fail: jerr1=");
-        write_stderr(toml::toml_error_name(jerr1));
+        write_stderr(toml::error_name(jerr1));
         write_stderr("\n");
         return false;
     }
 
-    let berr = toml::json_to_toml_doc(doc2, json1[..], tlim);
-    if berr != toml::TomlError.Ok {
+    let berr = toml::parse_json(doc2, json1[..], tlim);
+    if berr != toml::Error.Ok {
         write_stderr("fail: berr=");
-        write_stderr(toml::toml_error_name(berr));
+        write_stderr(toml::error_name(berr));
         write_stderr("\n");
         return false;
     }
 
-    let jerr2 = toml::toml_doc_to_canonical_json(doc2, json2);
-    if jerr2 != toml::TomlError.Ok {
+    let jerr2 = toml::to_canonical_json(doc2, json2);
+    if jerr2 != toml::Error.Ok {
         write_stderr("fail: jerr2=");
-        write_stderr(toml::toml_error_name(jerr2));
+        write_stderr(toml::error_name(jerr2));
         write_stderr("\n");
         return false;
     }
@@ -75,9 +75,9 @@ fn run_oracle_batch(batch_path: const u8[:]) {
     let count, ok_c = fuzz_read_le_u32(batch[..], pos);
     guard ok_c else { exit(3); }
 
-    let tlim = toml::TomlLimits { .. };
-    var doc1 = toml::TomlDoc { .. };
-    var doc2 = toml::TomlDoc { .. };
+    let tlim = toml::Limits { .. };
+    var doc1 = toml::Doc { .. };
+    var doc2 = toml::Doc { .. };
     var json1:   u8[>..] = [];
     var json2:   u8[>..] = [];
     var out_buf: u8[>..] = [];
@@ -88,10 +88,10 @@ fn run_oracle_batch(batch_path: const u8[:]) {
         let payload = batch[pos..pos + plen];
         pos = pos + plen;
 
-        let err = toml::toml_parse(doc1, payload, tlim);
-        if err != toml::TomlError.Ok {
+        let err = toml::parse(doc1, payload, tlim);
+        if err != toml::Error.Ok {
             out_buf.push(0);
-            let ename = toml::toml_error_name(err);
+            let ename = toml::error_name(err);
             fuzz_append_le_u32(out_buf, ename.len as! u32);
             out_buf.append(ename);
             continue;
@@ -131,9 +131,9 @@ fn main() {
     let count, ok_c = fuzz_read_le_u32(batch[..], pos);
     guard ok_c else { exit(3); }
 
-    let tlim = toml::TomlLimits { .. };
-    var doc1 = toml::TomlDoc { .. };
-    var doc2 = toml::TomlDoc { .. };
+    let tlim = toml::Limits { .. };
+    var doc1 = toml::Doc { .. };
+    var doc2 = toml::Doc { .. };
     var json1: u8[>..] = [];
     var json2: u8[>..] = [];
 

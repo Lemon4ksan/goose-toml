@@ -9,39 +9,39 @@ import std;
 import .types;
 
 // Tracks cursor byte offset and 1-based line/column coordinates across TOML source.
-struct TomlCursor {
+struct Cursor {
     pos:  i64 = 0,
     line: u32 = 1,
     col:  u32 = 1,
 }
 
-checkfree inline fn toml_is_ws(b: u8) -> bool {
-    return (TOML_BYTE_CLASS[b as i64] & TOML_CLS_WS) != 0;
+checkfree inline fn is_ws(b: u8) -> bool {
+    return (BYTE_CLASS[b as i64] & CLS_WS) != 0;
 }
 
-checkfree inline fn toml_is_bare_key_byte(b: u8) -> bool {
-    return (TOML_BYTE_CLASS[b as i64] & TOML_CLS_BARE) != 0;
+checkfree inline fn is_bare_key_byte(b: u8) -> bool {
+    return (BYTE_CLASS[b as i64] & CLS_BARE) != 0;
 }
 
-checkfree inline fn toml_is_digit(b: u8) -> bool {
-    return (TOML_BYTE_CLASS[b as i64] & TOML_CLS_DIGIT) != 0;
+checkfree inline fn is_digit(b: u8) -> bool {
+    return (BYTE_CLASS[b as i64] & CLS_DIGIT) != 0;
 }
 
-checkfree inline fn toml_is_ctrl_byte(b: u8) -> bool {
-    return (TOML_BYTE_CLASS[b as i64] & TOML_CLS_CTRL) != 0;
+checkfree inline fn is_ctrl_byte(b: u8) -> bool {
+    return (BYTE_CLASS[b as i64] & CLS_CTRL) != 0;
 }
 
 // Validates that `src` is well-formed UTF-8 without a UTF-8 BOM and contains no bare
 // control bytes (`0x00..0x08`, `0x0B..0x1F`, `0x7F`) or bare `\r` not followed by `\n`.
-checkfree fn toml_validate_utf8_and_controls(
+checkfree fn validate_utf8_and_controls(
     src:      const u8[:],
     err_line: u32&,
     err_col:  u32&,
-) -> TomlError {
+) -> Error {
     err_line = 1;
     err_col = 1;
     if src.len >= 3 && src[0] == 0xEF && src[1] == 0xBB && src[2] == 0xBF {
-        return TomlError.InvalidUtf8;
+        return Error.InvalidUtf8;
     }
 
     var i:    i64 = 0;
@@ -60,17 +60,17 @@ checkfree fn toml_validate_utf8_and_controls(
                 guard i + 1 < src.len && src[i + 1] == '\n' else {
                     err_line = line;
                     err_col = col;
-                    return TomlError.ControlChar;
+                    return Error.ControlChar;
                 }
                 line = line + 1;
                 col = 1;
                 i = i + 2;
                 continue;
             }
-            if toml_is_ctrl_byte(b0) {
+            if is_ctrl_byte(b0) {
                 err_line = line;
                 err_col = col;
-                return TomlError.ControlChar;
+                return Error.ControlChar;
             }
             col = col + 1;
             i = i + 1;
@@ -80,7 +80,7 @@ checkfree fn toml_validate_utf8_and_controls(
             guard i + 1 < src.len && (src[i + 1] & 0xC0) == 0x80 else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             i = i + 2;
             col = col + 1;
@@ -90,20 +90,20 @@ checkfree fn toml_validate_utf8_and_controls(
             guard i + 2 < src.len else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             let b1 = src[i + 1];
             let b2 = src[i + 2];
             guard (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             // Reject overlong 3-byte sequences and UTF-16 surrogates U+D800..U+DFFF.
             guard !(b0 == 0xE0 && b1 < 0xA0) && !(b0 == 0xED && b1 >= 0xA0) else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             i = i + 3;
             col = col + 1;
@@ -113,7 +113,7 @@ checkfree fn toml_validate_utf8_and_controls(
             guard i + 3 < src.len else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             let b1 = src[i + 1];
             let b2 = src[i + 2];
@@ -121,13 +121,13 @@ checkfree fn toml_validate_utf8_and_controls(
             guard (b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 && (b3 & 0xC0) == 0x80 else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             // Reject overlong 4-byte sequences and code points > U+10FFFF.
             guard !(b0 == 0xF0 && b1 < 0x90) && !(b0 == 0xF4 && b1 > 0x8F) else {
                 err_line = line;
                 err_col = col;
-                return TomlError.InvalidUtf8;
+                return Error.InvalidUtf8;
             }
             i = i + 4;
             col = col + 1;
@@ -135,17 +135,17 @@ checkfree fn toml_validate_utf8_and_controls(
         }
         err_line = line;
         err_col = col;
-        return TomlError.InvalidUtf8;
+        return Error.InvalidUtf8;
     }
-    return TomlError.Ok;
+    return Error.Ok;
 }
 
 // Skips horizontal whitespace (' ' and '\t') only.
-checkfree fn toml_skip_ws(src: const u8[:], cur: TomlCursor&) {
+checkfree fn skip_ws(src: const u8[:], cur: Cursor&) {
     var p = cur.pos;
     var col = cur.col;
     guard p >= 0 else { return; }
-    while p < src.len && toml_is_ws(src[p]) {
+    while p < src.len && is_ws(src[p]) {
         p = p + 1;
         col = col + 1;
     }
@@ -154,7 +154,7 @@ checkfree fn toml_skip_ws(src: const u8[:], cur: TomlCursor&) {
 }
 
 // Skips '#' comment through the end of the current line (leaves newline unconsumed).
-checkfree fn toml_skip_comment(src: const u8[:], cur: TomlCursor&) {
+checkfree fn skip_comment(src: const u8[:], cur: Cursor&) {
     var p = cur.pos;
     var col = cur.col;
     guard p >= 0 && p < src.len && src[p] == '#' else { return; }
@@ -167,7 +167,7 @@ checkfree fn toml_skip_comment(src: const u8[:], cur: TomlCursor&) {
 }
 
 // Consumes one newline (`\n` or `\r\n`) if present at `cur`.
-checkfree fn toml_consume_newline(src: const u8[:], cur: TomlCursor&) -> bool {
+checkfree fn consume_newline(src: const u8[:], cur: Cursor&) -> bool {
     let p = cur.pos;
     guard p >= 0 && p < src.len else { return false; }
     if src[p] == '\n' {
@@ -186,18 +186,18 @@ checkfree fn toml_consume_newline(src: const u8[:], cur: TomlCursor&) -> bool {
 }
 
 // Skips any mix of horizontal whitespace, newlines, and `#` comments (top-level / array ws).
-checkfree fn toml_skip_ws_comment(src: const u8[:], cur: TomlCursor&) {
+checkfree fn skip_ws_comment(src: const u8[:], cur: Cursor&) {
     loop {
-        toml_skip_ws(src, cur);
+        skip_ws(src, cur);
         let p = cur.pos;
         guard p >= 0 && p < src.len else { break; }
         let c = src[p];
         if c == '#' {
-            toml_skip_comment(src, cur);
+            skip_comment(src, cur);
             continue;
         }
         if c == '\n' || c == '\r' {
-            if !toml_consume_newline(src, cur) { break; }
+            if !consume_newline(src, cur) { break; }
             continue;
         }
         break;
@@ -205,71 +205,71 @@ checkfree fn toml_skip_ws_comment(src: const u8[:], cur: TomlCursor&) {
 }
 
 // Consumes optional horizontal ws + optional comment + required newline or EOF after a statement.
-checkfree fn toml_expect_eol_or_eof(src: const u8[:], cur: TomlCursor&) -> TomlError {
-    toml_skip_ws(src, cur);
+checkfree fn expect_eol_or_eof(src: const u8[:], cur: Cursor&) -> Error {
+    skip_ws(src, cur);
     let p = cur.pos;
-    guard p >= 0 else { return TomlError.SyntaxError; }
-    if p >= src.len { return TomlError.Ok; }
+    guard p >= 0 else { return Error.SyntaxError; }
+    if p >= src.len { return Error.Ok; }
     if src[p] == '#' {
-        toml_skip_comment(src, cur);
+        skip_comment(src, cur);
     }
-    if cur.pos >= src.len { return TomlError.Ok; }
-    guard toml_consume_newline(src, cur) else { return TomlError.SyntaxError; }
-    return TomlError.Ok;
+    if cur.pos >= src.len { return Error.Ok; }
+    guard consume_newline(src, cur) else { return Error.SyntaxError; }
+    return Error.Ok;
 }
 
 // Scans a bare key `[A-Za-z0-9_-]+` starting at `cur`.
-checkfree fn toml_scan_bare_key(
+checkfree fn scan_bare_key(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     max_len: u16,
-) -> const u8[:], TomlError {
+) -> const u8[:], Error {
     let start = cur.pos;
     var p = start;
-    guard p >= 0 && p < src.len && toml_is_bare_key_byte(src[p]) else {
-        return "", TomlError.SyntaxError;
+    guard p >= 0 && p < src.len && is_bare_key_byte(src[p]) else {
+        return "", Error.SyntaxError;
     }
-    while p < src.len && toml_is_bare_key_byte(src[p]) {
+    while p < src.len && is_bare_key_byte(src[p]) {
         p = p + 1;
     }
     guard start >= 0 && start < p && p <= src.len else {
-        return "", TomlError.SyntaxError;
+        return "", Error.SyntaxError;
     }
     let klen = p - start;
     guard klen > 0 && (klen as u64) <= max_len else {
-        return "", TomlError.KeyLimitExceeded;
+        return "", Error.KeyLimitExceeded;
     }
     cur.pos = p;
     cur.col = cur.col + (klen as! u32);
-    return src[start..p], TomlError.Ok;
+    return src[start..p], Error.Ok;
 }
 
-checkfree fn toml_parse_hex_scalar(src: const u8[:], pos: i64, digits: i64) -> u32, TomlError {
+checkfree fn parse_hex_scalar(src: const u8[:], pos: i64, digits: i64) -> u32, Error {
     guard pos >= 0 && digits > 0 && pos <= src.len - digits else {
-        return 0, TomlError.InvalidEscape;
+        return 0, Error.InvalidEscape;
     }
     var cp: u32 = 0;
     for k in digits {
         let idx = pos + k;
-        guard idx >= 0 && idx < src.len else { return 0, TomlError.InvalidEscape; }
+        guard idx >= 0 && idx < src.len else { return 0, Error.InvalidEscape; }
         let d, ok = hex_nibble(src[idx]);
-        guard ok else { return 0, TomlError.InvalidEscape; }
+        guard ok else { return 0, Error.InvalidEscape; }
         cp = (cp << 4) | d;
     }
     guard cp <= 0x10FFFF && !(cp >= 0xD800 && cp <= 0xDFFF) else {
-        return 0, TomlError.InvalidUnicodeScalar;
+        return 0, Error.InvalidUnicodeScalar;
     }
-    return cp, TomlError.Ok;
+    return cp, Error.Ok;
 }
 
-checkfree fn toml_decode_basic_escape(
+checkfree fn decode_basic_escape(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     out:     u8[>..]&,
     max_out: u64,
-) -> TomlError {
+) -> Error {
     let p = cur.pos;
-    guard p >= 0 && p < src.len else { return TomlError.UnterminatedString; }
+    guard p >= 0 && p < src.len else { return Error.UnterminatedString; }
     let esc = src[p];
     cur.pos = p + 1;
     cur.col = cur.col + 1;
@@ -283,34 +283,34 @@ checkfree fn toml_decode_basic_escape(
         'r' => { out.push('\r'); },
         't' => { out.push('\t'); },
         'u' => {
-            let cp, err = toml_parse_hex_scalar(src, cur.pos, 4);
-            guard err == TomlError.Ok else { return err; }
+            let cp, err = parse_hex_scalar(src, cur.pos, 4);
+            guard err == Error.Ok else { return err; }
             cur.pos = cur.pos + 4;
             cur.col = cur.col + 4;
             push_utf8_cp(out, cp);
         },
         'U' => {
-            let cp, err = toml_parse_hex_scalar(src, cur.pos, 8);
-            guard err == TomlError.Ok else { return err; }
+            let cp, err = parse_hex_scalar(src, cur.pos, 8);
+            guard err == Error.Ok else { return err; }
             cur.pos = cur.pos + 8;
             cur.col = cur.col + 8;
             push_utf8_cp(out, cp);
         },
-        _ => { return TomlError.InvalidEscape; },
+        _ => { return Error.InvalidEscape; },
     }
-    guard (out.len as u64) <= max_out else { return TomlError.StringLimitExceeded; }
-    return TomlError.Ok;
+    guard (out.len as u64) <= max_out else { return Error.StringLimitExceeded; }
+    return Error.Ok;
 }
 
 // Scans a single-line basic string `"..."` with escape decoding into `out`.
-checkfree fn toml_scan_basic_str(
+checkfree fn scan_basic_str(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     out:     u8[>..]&,
     max_out: u64,
-) -> TomlError {
+) -> Error {
     let q0 = cur.pos;
-    guard q0 >= 0 && q0 < src.len && src[q0] == '"' else { return TomlError.SyntaxError; }
+    guard q0 >= 0 && q0 < src.len && src[q0] == '"' else { return Error.SyntaxError; }
     cur.pos = q0 + 1;
     cur.col = cur.col + 1;
 
@@ -324,43 +324,43 @@ checkfree fn toml_scan_basic_str(
             p = p + 1;
         }
         if p > run_start {
-            guard p <= src.len else { return TomlError.UnterminatedString; }
+            guard p <= src.len else { return Error.UnterminatedString; }
             let rlen = p - run_start;
             guard (out.len as u64) + (rlen as u64) <= max_out else {
-                return TomlError.StringLimitExceeded;
+                return Error.StringLimitExceeded;
             }
             out.append(src[run_start..p]);
             cur.pos = p;
             cur.col = cur.col + (rlen as! u32);
         }
         let cp = cur.pos;
-        guard cp >= 0 && cp < src.len else { return TomlError.UnterminatedString; }
+        guard cp >= 0 && cp < src.len else { return Error.UnterminatedString; }
         let c = src[cp];
         if c == '"' {
             cur.pos = cp + 1;
             cur.col = cur.col + 1;
-            return TomlError.Ok;
+            return Error.Ok;
         }
         if c == '\n' || c == '\r' {
-            return TomlError.UnterminatedString;
+            return Error.UnterminatedString;
         }
         cur.pos = cp + 1;
         cur.col = cur.col + 1;
-        let err = toml_decode_basic_escape(src, cur, out, max_out);
-        guard err == TomlError.Ok else { return err; }
+        let err = decode_basic_escape(src, cur, out, max_out);
+        guard err == Error.Ok else { return err; }
     }
-    return TomlError.UnterminatedString;
+    return Error.UnterminatedString;
 }
 
 // Scans a single-line literal string `'...'` with zero escape processing into `out`.
-checkfree fn toml_scan_literal_str(
+checkfree fn scan_literal_str(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     out:     u8[>..]&,
     max_out: u64,
-) -> TomlError {
+) -> Error {
     let q0 = cur.pos;
-    guard q0 >= 0 && q0 < src.len && src[q0] == '\'' else { return TomlError.SyntaxError; }
+    guard q0 >= 0 && q0 < src.len && src[q0] == '\'' else { return Error.SyntaxError; }
     let start = q0 + 1;
     var p = start;
     while p < src.len {
@@ -368,27 +368,27 @@ checkfree fn toml_scan_literal_str(
         if c == '\'' {
             let slen = p - start;
             guard (out.len as u64) + (slen as u64) <= max_out else {
-                return TomlError.StringLimitExceeded;
+                return Error.StringLimitExceeded;
             }
             out.append(src[start..p]);
             cur.pos = p + 1;
             cur.col = cur.col + ((slen + 2) as! u32);
-            return TomlError.Ok;
+            return Error.Ok;
         }
         if c == '\n' || c == '\r' {
-            return TomlError.UnterminatedString;
+            return Error.UnterminatedString;
         }
         p = p + 1;
     }
-    return TomlError.UnterminatedString;
+    return Error.UnterminatedString;
 }
 
 // Handles line-ending backslash trimming inside multiline basic strings (`\` + ws* + nl + (ws|nl)*).
-checkfree fn toml_ml_skip_line_ending_backslash(src: const u8[:], cur: TomlCursor&) -> bool {
+checkfree fn ml_skip_line_ending_backslash(src: const u8[:], cur: Cursor&) -> bool {
     var p = cur.pos;
     var col = cur.col;
     guard p >= 0 else { return false; }
-    while p < src.len && toml_is_ws(src[p]) {
+    while p < src.len && is_ws(src[p]) {
         p = p + 1;
         col = col + 1;
     }
@@ -401,16 +401,16 @@ checkfree fn toml_ml_skip_line_ending_backslash(src: const u8[:], cur: TomlCurso
     guard is_nl else { return false; }
     cur.pos = p;
     cur.col = col;
-    let _ = toml_consume_newline(src, cur);
+    let _ = consume_newline(src, cur);
     loop {
         let q = cur.pos;
         guard q >= 0 && q < src.len else { break; }
         let c = src[q];
-        if toml_is_ws(c) {
+        if is_ws(c) {
             cur.pos = q + 1;
             cur.col = cur.col + 1;
         } else if c == '\n' || c == '\r' {
-            if !toml_consume_newline(src, cur) { break; }
+            if !consume_newline(src, cur) { break; }
         } else {
             break;
         }
@@ -419,7 +419,7 @@ checkfree fn toml_ml_skip_line_ending_backslash(src: const u8[:], cur: TomlCurso
 }
 
 // Counts consecutive occurrences of `quote` starting at `pos`, capped at 6.
-checkfree fn toml_count_quotes(src: const u8[:], pos: i64, quote: u8) -> i64 {
+checkfree fn count_quotes(src: const u8[:], pos: i64, quote: u8) -> i64 {
     var n: i64 = 0;
     var p = pos;
     while p >= 0 && p < src.len && src[p] == quote && n < 6 {
@@ -430,41 +430,41 @@ checkfree fn toml_count_quotes(src: const u8[:], pos: i64, quote: u8) -> i64 {
 }
 
 // Scans a multiline basic string `"""..."""` per TOML 1.0 (trim first nl, CRLF -> LF, line-ending `\`, up to 5 closing quotes).
-checkfree fn toml_scan_ml_basic_str(
+checkfree fn scan_ml_basic_str(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     out:     u8[>..]&,
     max_out: u64,
-) -> TomlError {
+) -> Error {
     let p0 = cur.pos;
     guard p0 >= 0 && p0 <= src.len - 3 && src[p0..p0 + 3] == "\"\"\"" else {
-        return TomlError.SyntaxError;
+        return Error.SyntaxError;
     }
     cur.pos = p0 + 3;
     cur.col = cur.col + 3;
-    let _ = toml_consume_newline(src, cur);
+    let _ = consume_newline(src, cur);
 
     loop {
         let p = cur.pos;
         guard p >= 0 && p < src.len else { break; }
         let c = src[p];
         if c == '"' {
-            let qn = toml_count_quotes(src, p, '"');
+            let qn = count_quotes(src, p, '"');
             if qn >= 6 {
-                return TomlError.SyntaxError;
+                return Error.SyntaxError;
             }
             if qn >= 3 {
                 let extra = qn - 3;
                 guard (out.len as u64) + (extra as u64) <= max_out else {
-                    return TomlError.StringLimitExceeded;
+                    return Error.StringLimitExceeded;
                 }
                 for _ in extra { out.push('"'); }
                 cur.pos = p + qn;
                 cur.col = cur.col + (qn as! u32);
-                return TomlError.Ok;
+                return Error.Ok;
             }
             guard (out.len as u64) + (qn as u64) <= max_out else {
-                return TomlError.StringLimitExceeded;
+                return Error.StringLimitExceeded;
             }
             for _ in qn { out.push('"'); }
             cur.pos = p + qn;
@@ -474,15 +474,15 @@ checkfree fn toml_scan_ml_basic_str(
         if c == '\\' {
             cur.pos = p + 1;
             cur.col = cur.col + 1;
-            if toml_ml_skip_line_ending_backslash(src, cur) {
+            if ml_skip_line_ending_backslash(src, cur) {
                 continue;
             }
-            let err = toml_decode_basic_escape(src, cur, out, max_out);
-            guard err == TomlError.Ok else { return err; }
+            let err = decode_basic_escape(src, cur, out, max_out);
+            guard err == Error.Ok else { return err; }
             continue;
         }
         if c == '\r' && p + 1 < src.len && src[p + 1] == '\n' {
-            guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+            guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
             out.push('\n');
             cur.pos = p + 2;
             cur.line = cur.line + 1;
@@ -490,57 +490,57 @@ checkfree fn toml_scan_ml_basic_str(
             continue;
         }
         if c == '\n' {
-            guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+            guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
             out.push('\n');
             cur.pos = p + 1;
             cur.line = cur.line + 1;
             cur.col = 1;
             continue;
         }
-        guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+        guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
         out.push(c);
         cur.pos = p + 1;
         cur.col = cur.col + 1;
     }
-    return TomlError.UnterminatedString;
+    return Error.UnterminatedString;
 }
 
 // Scans a multiline literal string `'''...'''` per TOML 1.0 (trim first nl, CRLF -> LF, zero escapes, up to 5 closing quotes).
-checkfree fn toml_scan_ml_literal_str(
+checkfree fn scan_ml_literal_str(
     src:     const u8[:],
-    cur:     TomlCursor&,
+    cur:     Cursor&,
     out:     u8[>..]&,
     max_out: u64,
-) -> TomlError {
+) -> Error {
     let p0 = cur.pos;
     guard p0 >= 0 && p0 <= src.len - 3 && src[p0..p0 + 3] == "'''" else {
-        return TomlError.SyntaxError;
+        return Error.SyntaxError;
     }
     cur.pos = p0 + 3;
     cur.col = cur.col + 3;
-    let _ = toml_consume_newline(src, cur);
+    let _ = consume_newline(src, cur);
 
     loop {
         let p = cur.pos;
         guard p >= 0 && p < src.len else { break; }
         let c = src[p];
         if c == '\'' {
-            let qn = toml_count_quotes(src, p, '\'');
+            let qn = count_quotes(src, p, '\'');
             if qn >= 6 {
-                return TomlError.SyntaxError;
+                return Error.SyntaxError;
             }
             if qn >= 3 {
                 let extra = qn - 3;
                 guard (out.len as u64) + (extra as u64) <= max_out else {
-                    return TomlError.StringLimitExceeded;
+                    return Error.StringLimitExceeded;
                 }
                 for _ in extra { out.push('\''); }
                 cur.pos = p + qn;
                 cur.col = cur.col + (qn as! u32);
-                return TomlError.Ok;
+                return Error.Ok;
             }
             guard (out.len as u64) + (qn as u64) <= max_out else {
-                return TomlError.StringLimitExceeded;
+                return Error.StringLimitExceeded;
             }
             for _ in qn { out.push('\''); }
             cur.pos = p + qn;
@@ -548,7 +548,7 @@ checkfree fn toml_scan_ml_literal_str(
             continue;
         }
         if c == '\r' && p + 1 < src.len && src[p + 1] == '\n' {
-            guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+            guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
             out.push('\n');
             cur.pos = p + 2;
             cur.line = cur.line + 1;
@@ -556,32 +556,32 @@ checkfree fn toml_scan_ml_literal_str(
             continue;
         }
         if c == '\n' {
-            guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+            guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
             out.push('\n');
             cur.pos = p + 1;
             cur.line = cur.line + 1;
             cur.col = 1;
             continue;
         }
-        guard (out.len as u64) + 1 <= max_out else { return TomlError.StringLimitExceeded; }
+        guard (out.len as u64) + 1 <= max_out else { return Error.StringLimitExceeded; }
         out.push(c);
         cur.pos = p + 1;
         cur.col = cur.col + 1;
     }
-    return TomlError.UnterminatedString;
+    return Error.UnterminatedString;
 }
 
-checkfree inline fn toml_is_val_delim(b: u8) -> bool {
+checkfree inline fn is_val_delim(b: u8) -> bool {
     return b == ' ' || b == '\t' || b == '\n' || b == '\r' || b == ',' || b == ']' || b == '}'
         || b == '#';
 }
 
 // Scans the raw scalar token up to the next value delimiter.
-checkfree fn toml_scan_raw_token(src: const u8[:], cur: TomlCursor&) -> const u8[:] {
+checkfree fn scan_raw_token(src: const u8[:], cur: Cursor&) -> const u8[:] {
     let start = cur.pos;
     var p = start;
     guard p >= 0 && p <= src.len else { return ""; }
-    while p < src.len && !toml_is_val_delim(src[p]) {
+    while p < src.len && !is_val_delim(src[p]) {
         p = p + 1;
     }
     guard start <= p && p <= src.len else { return ""; }
@@ -591,19 +591,19 @@ checkfree fn toml_scan_raw_token(src: const u8[:], cur: TomlCursor&) -> const u8
 }
 
 // Detects native TOML date/time literals (`YYYY-MM-DD...` or `HH:MM:SS...`).
-checkfree fn toml_looks_like_datetime(tok: const u8[:]) -> bool {
+checkfree fn looks_like_datetime(tok: const u8[:]) -> bool {
     if tok.len >= 10 && tok[4] == '-' && tok[7] == '-'
-        && toml_is_digit(tok[0]) && toml_is_digit(tok[1])
-        && toml_is_digit(tok[2]) && toml_is_digit(tok[3])
-        && toml_is_digit(tok[5]) && toml_is_digit(tok[6])
-        && toml_is_digit(tok[8]) && toml_is_digit(tok[9])
+        && is_digit(tok[0]) && is_digit(tok[1])
+        && is_digit(tok[2]) && is_digit(tok[3])
+        && is_digit(tok[5]) && is_digit(tok[6])
+        && is_digit(tok[8]) && is_digit(tok[9])
     {
         return true;
     }
     if tok.len >= 8 && tok[2] == ':' && tok[5] == ':'
-        && toml_is_digit(tok[0]) && toml_is_digit(tok[1])
-        && toml_is_digit(tok[3]) && toml_is_digit(tok[4])
-        && toml_is_digit(tok[6]) && toml_is_digit(tok[7])
+        && is_digit(tok[0]) && is_digit(tok[1])
+        && is_digit(tok[3]) && is_digit(tok[4])
+        && is_digit(tok[6]) && is_digit(tok[7])
     {
         return true;
     }
@@ -611,32 +611,32 @@ checkfree fn toml_looks_like_datetime(tok: const u8[:]) -> bool {
 }
 
 // Parses an unsigned radix integer (`0x...`, `0o...`, `0b...`) fitting in signed `i64` (0..i64::MAX).
-checkfree fn toml_parse_radix_int(digits: const u8[:], base: u64) -> i64, TomlError {
-    guard digits.len > 0 else { return 0, TomlError.InvalidNumber; }
+checkfree fn parse_radix_int(digits: const u8[:], base: u64) -> i64, Error {
+    guard digits.len > 0 else { return 0, Error.InvalidNumber; }
     var acc:        u64  = 0;
     var prev_under: bool = true;
     let max_pos: u64 = 9223372036854775807;
 
     for c in digits {
         if c == '_' {
-            guard !prev_under else { return 0, TomlError.InvalidNumber; }
+            guard !prev_under else { return 0, Error.InvalidNumber; }
             prev_under = true;
             continue;
         }
         let d, ok = hex_nibble(c);
-        guard ok && d < base else { return 0, TomlError.InvalidNumber; }
+        guard ok && d < base else { return 0, Error.InvalidNumber; }
         let du = d as u64;
-        guard acc <= (max_pos - du) / base else { return 0, TomlError.NumberOverflow; }
+        guard acc <= (max_pos - du) / base else { return 0, Error.NumberOverflow; }
         acc = acc * base + du;
         prev_under = false;
     }
-    guard !prev_under else { return 0, TomlError.InvalidNumber; }
-    return acc as! i64, TomlError.Ok;
+    guard !prev_under else { return 0, Error.InvalidNumber; }
+    return acc as! i64, Error.Ok;
 }
 
 // Parses a signed decimal integer with optional `_` separators and strict leading-zero rejection.
-checkfree fn toml_parse_dec_int(tok: const u8[:]) -> i64, TomlError {
-    guard tok.len > 0 else { return 0, TomlError.InvalidNumber; }
+checkfree fn parse_dec_int(tok: const u8[:]) -> i64, Error {
+    guard tok.len > 0 else { return 0, Error.InvalidNumber; }
     var idx: i64  = 0;
     var neg: bool = false;
     if tok[0] == '+' {
@@ -645,10 +645,10 @@ checkfree fn toml_parse_dec_int(tok: const u8[:]) -> i64, TomlError {
         neg = true;
         idx = 1;
     }
-    guard idx < tok.len && toml_is_digit(tok[idx]) else { return 0, TomlError.InvalidNumber; }
+    guard idx < tok.len && is_digit(tok[idx]) else { return 0, Error.InvalidNumber; }
     if tok[idx] == '0' {
-        guard idx + 1 == tok.len else { return 0, TomlError.InvalidNumber; }
-        return 0, TomlError.Ok;
+        guard idx + 1 == tok.len else { return 0, Error.InvalidNumber; }
+        return 0, Error.Ok;
     }
 
     var acc:        u64  = 0;
@@ -660,53 +660,53 @@ checkfree fn toml_parse_dec_int(tok: const u8[:]) -> i64, TomlError {
     for i in idx..tok.len {
         let c = tok[i];
         if c == '_' {
-            guard !prev_under else { return 0, TomlError.InvalidNumber; }
+            guard !prev_under else { return 0, Error.InvalidNumber; }
             prev_under = true;
             continue;
         }
-        guard toml_is_digit(c) else { return 0, TomlError.InvalidNumber; }
+        guard is_digit(c) else { return 0, Error.InvalidNumber; }
         let d = (c - '0') as u64;
         guard acc < limit_d10 || (acc == limit_d10 && d <= limit_rem) else {
-            return 0, TomlError.NumberOverflow;
+            return 0, Error.NumberOverflow;
         }
         acc = acc * 10 + d;
         prev_under = false;
     }
-    guard !prev_under else { return 0, TomlError.InvalidNumber; }
+    guard !prev_under else { return 0, Error.InvalidNumber; }
     if neg {
         if acc == 9223372036854775808 {
-            return -9223372036854775807 - 1, TomlError.Ok;
+            return -9223372036854775807 - 1, Error.Ok;
         }
-        return -(acc as! i64), TomlError.Ok;
+        return -(acc as! i64), Error.Ok;
     }
-    return acc as! i64, TomlError.Ok;
+    return acc as! i64, Error.Ok;
 }
 
 // Validates TOML 1.0 float syntax (stripping legal `_` into `clean`) and rejects `inf`/`nan`.
-checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) -> TomlError {
-    guard tok.len > 0 && tok.len <= 128 else { return TomlError.InvalidNumber; }
+checkfree fn validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) -> Error {
+    guard tok.len > 0 && tok.len <= 128 else { return Error.InvalidNumber; }
     var i: i64 = 0;
     if tok[i] == '+' || tok[i] == '-' {
         clean.push(tok[i]);
         i = i + 1;
     }
-    guard i < tok.len && toml_is_digit(tok[i]) else { return TomlError.InvalidNumber; }
+    guard i < tok.len && is_digit(tok[i]) else { return Error.InvalidNumber; }
 
     if tok[i] == '0' {
         clean.push('0');
         i = i + 1;
         guard i < tok.len && (tok[i] == '.' || tok[i] == 'e' || tok[i] == 'E') else {
-            return TomlError.InvalidNumber;
+            return Error.InvalidNumber;
         }
     } else {
         var prev_u = false;
         while i < tok.len {
             let c = tok[i];
             if c == '_' {
-                guard !prev_u else { return TomlError.InvalidNumber; }
+                guard !prev_u else { return Error.InvalidNumber; }
                 prev_u = true;
                 i = i + 1;
-            } else if toml_is_digit(c) {
+            } else if is_digit(c) {
                 clean.push(c);
                 prev_u = false;
                 i = i + 1;
@@ -714,7 +714,7 @@ checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) 
                 break;
             }
         }
-        guard !prev_u else { return TomlError.InvalidNumber; }
+        guard !prev_u else { return Error.InvalidNumber; }
     }
 
     var has_frac_or_exp = false;
@@ -722,15 +722,15 @@ checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) 
         has_frac_or_exp = true;
         clean.push('.');
         i = i + 1;
-        guard i < tok.len && toml_is_digit(tok[i]) else { return TomlError.InvalidNumber; }
+        guard i < tok.len && is_digit(tok[i]) else { return Error.InvalidNumber; }
         var prev_u = false;
         while i < tok.len {
             let c = tok[i];
             if c == '_' {
-                guard !prev_u else { return TomlError.InvalidNumber; }
+                guard !prev_u else { return Error.InvalidNumber; }
                 prev_u = true;
                 i = i + 1;
-            } else if toml_is_digit(c) {
+            } else if is_digit(c) {
                 clean.push(c);
                 prev_u = false;
                 i = i + 1;
@@ -738,7 +738,7 @@ checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) 
                 break;
             }
         }
-        guard !prev_u else { return TomlError.InvalidNumber; }
+        guard !prev_u else { return Error.InvalidNumber; }
     }
 
     if i < tok.len && (tok[i] == 'e' || tok[i] == 'E') {
@@ -749,15 +749,15 @@ checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) 
             clean.push(tok[i]);
             i = i + 1;
         }
-        guard i < tok.len && toml_is_digit(tok[i]) else { return TomlError.InvalidNumber; }
+        guard i < tok.len && is_digit(tok[i]) else { return Error.InvalidNumber; }
         var prev_u = false;
         while i < tok.len {
             let c = tok[i];
             if c == '_' {
-                guard !prev_u else { return TomlError.InvalidNumber; }
+                guard !prev_u else { return Error.InvalidNumber; }
                 prev_u = true;
                 i = i + 1;
-            } else if toml_is_digit(c) {
+            } else if is_digit(c) {
                 clean.push(c);
                 prev_u = false;
                 i = i + 1;
@@ -765,30 +765,30 @@ checkfree fn toml_validate_and_strip_float(tok: const u8[:], clean: u8[..128]&) 
                 break;
             }
         }
-        guard !prev_u else { return TomlError.InvalidNumber; }
+        guard !prev_u else { return Error.InvalidNumber; }
     }
 
-    guard has_frac_or_exp && i == tok.len else { return TomlError.InvalidNumber; }
-    return TomlError.Ok;
+    guard has_frac_or_exp && i == tok.len else { return Error.InvalidNumber; }
+    return Error.Ok;
 }
 
 // Parses a TOML numeric token (decimal/hex/oct/bin int or finite f64), rejecting datetimes and inf/nan.
-fn toml_parse_number_token(tok: const u8[:]) -> bool, i64, f64, TomlError {
-    guard tok.len > 0 else { return false, 0, 0.0, TomlError.InvalidNumber; }
+fn parse_number_token(tok: const u8[:]) -> bool, i64, f64, Error {
+    guard tok.len > 0 else { return false, 0, 0.0, Error.InvalidNumber; }
 
     if tok == "inf" || tok == "+inf" || tok == "-inf"
         || tok == "nan" || tok == "+nan" || tok == "-nan"
     {
-        return false, 0, 0.0, TomlError.UnsupportedFloatSpecial;
+        return false, 0, 0.0, Error.UnsupportedFloatSpecial;
     }
 
-    if toml_looks_like_datetime(tok) {
-        return false, 0, 0.0, TomlError.UnsupportedDatetime;
+    if looks_like_datetime(tok) {
+        return false, 0, 0.0, Error.UnsupportedDatetime;
     }
 
     if tok.len >= 2 && tok[0] == '0' && (tok[1] == 'x' || tok[1] == 'o' || tok[1] == 'b') {
         let base: u64 = if tok[1] == 'x' { 16 } else if tok[1] == 'o' { 8 } else { 2 };
-        let v, err = toml_parse_radix_int(tok[2..], base);
+        let v, err = parse_radix_int(tok[2..], base);
         return false, v, 0.0, err;
     }
 
@@ -800,17 +800,17 @@ fn toml_parse_number_token(tok: const u8[:]) -> bool, i64, f64, TomlError {
         }
     }
     if !is_flt {
-        let v, err = toml_parse_dec_int(tok);
+        let v, err = parse_dec_int(tok);
         return false, v, 0.0, err;
     }
 
     var clean: u8[..128] = [];
-    let verr = toml_validate_and_strip_float(tok, clean);
-    guard verr == TomlError.Ok else { return false, 0, 0.0, verr; }
+    let verr = validate_and_strip_float(tok, clean);
+    guard verr == Error.Ok else { return false, 0, 0.0, verr; }
     let fv, ok = parse_flt(clean[..]);
-    guard ok else { return false, 0, 0.0, TomlError.InvalidNumber; }
+    guard ok else { return false, 0, 0.0, Error.InvalidNumber; }
     guard fv == fv && (fv - fv) == 0.0 else {
-        return false, 0, 0.0, TomlError.NumberOverflow;
+        return false, 0, 0.0, Error.NumberOverflow;
     }
-    return true, 0, fv, TomlError.Ok;
+    return true, 0, fv, Error.Ok;
 }

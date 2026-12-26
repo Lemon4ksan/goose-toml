@@ -12,9 +12,9 @@ Pure-Goose (`std`-only, zero external deps, zero C shims) streaming TOML 1.0 str
 ## Package invariants
 
 - Keep `toml.goose` and `toml/*.goose` strictly `std`-only (zero external packages, zero C shims, zero mutable global `var`s).
-- Keep `TomlDoc` a single non-nested `root struct` with transactional `defer if !committed` rollback.
+- Keep `Doc` a single non-nested `root struct` with transactional `defer if !committed` rollback.
 - Keep hot scanners, UTF-8 validation, hash table lookups, and JSON cursor routines `checkfree fn` with 0 kept bounds checks (`goose check --bce-lines`).
-- Keep zero recursion on untrusted input (`TomlParseFrame[..8]` / `[..9]`).
+- Keep zero recursion on untrusted input (`ParseFrame[..8]` / `[..9]`).
 - Match Python 3.12 stdlib `tomllib` strictly on every accepted input (0 mismatches in `tools/fuzz_toml.py`).
 
 ## Verification commands

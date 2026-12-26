@@ -33,13 +33,13 @@ fn test_toml_scalars_and_strings(t: lit::T&) {
         src.append("b_true = true\n");
         src.append("b_false = false\n");
 
-        var doc = toml::TomlDoc { .. };
-        let lim = toml::TomlLimits { .. };
-        let err = toml::toml_parse(doc, src[..], lim);
-        sub.assert_eq(err, toml::TomlError.Ok, "valid scalars parse");
+        var doc = toml::Doc { .. };
+        let lim = toml::Limits { .. };
+        let err = toml::parse(doc, src[..], lim);
+        sub.assert_eq(err, toml::Error.Ok, "valid scalars parse");
         sub.assert_eq(doc.valid, true, "doc valid");
 
-        let title, ok_t = toml::toml_get_str(doc, 0, "title");
+        let title, ok_t = toml::get_str(doc, 0, "title");
         sub.assert_eq(ok_t, true, "title found");
         sub.assert_eq(
             title == "Pinion \"v1\"\n\t\xC3\xA9\xF0\x9F\x98\x80",
@@ -47,10 +47,10 @@ fn test_toml_scalars_and_strings(t: lit::T&) {
             "basic escapes + UTF-8",
         );
 
-        let lit_s, ok_l = toml::toml_get_str(doc, 0, "lit");
+        let lit_s, ok_l = toml::get_str(doc, 0, "lit");
         sub.assert_eq(ok_l && lit_s == "C:\\Users\\raw\\n", true, "literal string raw");
 
-        let mlb, ok_mlb = toml::toml_get_str(doc, 0, "ml_basic");
+        let mlb, ok_mlb = toml::get_str(doc, 0, "ml_basic");
         sub.assert_eq(ok_mlb, true, "ml_basic found");
         sub.assert_eq(
             mlb == "line1line2 \"\" still inside\"\"",
@@ -58,33 +58,33 @@ fn test_toml_scalars_and_strings(t: lit::T&) {
             "multiline basic trim + 5 quotes",
         );
 
-        let mll, ok_mll = toml::toml_get_str(doc, 0, "ml_lit");
+        let mll, ok_mll = toml::get_str(doc, 0, "ml_lit");
         sub.assert_eq(ok_mll, true, "ml_lit found");
         sub.assert_eq(mll == "raw '' quotes\nend", true, "multiline literal normalizes CRLF to LF");
 
-        let v_pos, ok_pos = toml::toml_get_i64(doc, 0, "dec_pos");
+        let v_pos, ok_pos = toml::get_i64(doc, 0, "dec_pos");
         sub.assert_eq(ok_pos && v_pos == 1000000, true, "dec_pos");
-        let v_neg, ok_neg = toml::toml_get_i64(doc, 0, "dec_neg");
+        let v_neg, ok_neg = toml::get_i64(doc, 0, "dec_neg");
         sub.assert_eq(ok_neg && v_neg == -9223372036854775807 - 1, true, "i64::MIN");
-        let v_max, ok_max = toml::toml_get_i64(doc, 0, "dec_max");
+        let v_max, ok_max = toml::get_i64(doc, 0, "dec_max");
         sub.assert_eq(ok_max && v_max == 9223372036854775807, true, "i64::MAX");
-        let v_hex, ok_hex = toml::toml_get_i64(doc, 0, "hex_v");
+        let v_hex, ok_hex = toml::get_i64(doc, 0, "hex_v");
         sub.assert_eq(ok_hex && v_hex == 0xdeadbeef, true, "hex_v");
-        let v_oct, ok_oct = toml::toml_get_i64(doc, 0, "oct_v");
+        let v_oct, ok_oct = toml::get_i64(doc, 0, "oct_v");
         sub.assert_eq(ok_oct && v_oct == 493, true, "oct_v");
-        let v_bin, ok_bin = toml::toml_get_i64(doc, 0, "bin_v");
+        let v_bin, ok_bin = toml::get_i64(doc, 0, "bin_v");
         sub.assert_eq(ok_bin && v_bin == 165, true, "bin_v");
 
-        let fa, ok_fa = toml::toml_get_f64(doc, 0, "flt_a");
+        let fa, ok_fa = toml::get_f64(doc, 0, "flt_a");
         sub.assert_eq(ok_fa && fa > 3.1414 && fa < 3.1416, true, "flt_a");
-        let fb, ok_fb = toml::toml_get_f64(doc, 0, "flt_b");
+        let fb, ok_fb = toml::get_f64(doc, 0, "flt_b");
         sub.assert_eq(ok_fb && fb < -9e-6 && fb > -1.1e-5, true, "flt_b");
-        let fc, ok_fc = toml::toml_get_f64(doc, 0, "flt_c");
+        let fc, ok_fc = toml::get_f64(doc, 0, "flt_c");
         sub.assert_eq(ok_fc && fc > 6.0e23, true, "flt_c");
 
-        let bt, ok_bt = toml::toml_get_bool(doc, 0, "b_true");
+        let bt, ok_bt = toml::get_bool(doc, 0, "b_true");
         sub.assert_eq(ok_bt && bt == true, true, "b_true");
-        let bf, ok_bf = toml::toml_get_bool(doc, 0, "b_false");
+        let bf, ok_bf = toml::get_bool(doc, 0, "b_false");
         sub.assert_eq(ok_bf && bf == false, true, "b_false");
     };
 }
@@ -110,144 +110,144 @@ fn test_toml_tables_arrays_and_inline(t: lit::T&) {
         src.append("[deep]\n");
         src.append("d = [[[[[[[1]]]]]]]\n");
 
-        var doc = toml::TomlDoc { .. };
-        let err = toml::toml_parse(doc, src[..], toml::TomlLimits { .. });
-        sub.assert_eq(err, toml::TomlError.Ok, "complex tables and depth-8 arrays parse");
+        var doc = toml::Doc { .. };
+        let err = toml::parse(doc, src[..], toml::Limits { .. });
+        sub.assert_eq(err, toml::Error.Ok, "complex tables and depth-8 arrays parse");
 
-        let a_nid, ok_a = toml::toml_get_table(doc, 0, "a");
+        let a_nid, ok_a = toml::get_table(doc, 0, "a");
         sub.assert_eq(ok_a, true, "table a exists");
-        let ay, ok_ay = toml::toml_get_i64(doc, a_nid, "y");
+        let ay, ok_ay = toml::get_i64(doc, a_nid, "y");
         sub.assert_eq(ok_ay && ay == 2, true, "a.y == 2");
-        let ab_nid, ok_ab = toml::toml_get_table(doc, a_nid, "b");
+        let ab_nid, ok_ab = toml::get_table(doc, a_nid, "b");
         sub.assert_eq(ok_ab, true, "table a.b exists");
-        let abx, ok_abx = toml::toml_get_i64(doc, ab_nid, "x");
+        let abx, ok_abx = toml::get_i64(doc, ab_nid, "x");
         sub.assert_eq(ok_abx && abx == 1, true, "a.b.x == 1");
 
-        let items_nid, ok_items = toml::toml_get_array(doc, 0, "items");
+        let items_nid, ok_items = toml::get_array(doc, 0, "items");
         sub.assert_eq(ok_items, true, "items array exists");
         var children: u32[>..] = [];
-        toml::toml_iter_children(doc, items_nid, children);
+        toml::iter_children(doc, items_nid, children);
         sub.assert_eq(children.len, 2, "2 array-of-table elements");
 
-        let n0, ok_n0 = toml::toml_get_str(doc, children[0], "name");
+        let n0, ok_n0 = toml::get_str(doc, children[0], "name");
         sub.assert_eq(ok_n0 && n0 == "first", true, "items[0].name");
-        let n1, ok_n1 = toml::toml_get_str(doc, children[1], "name");
+        let n1, ok_n1 = toml::get_str(doc, children[1], "name");
         sub.assert_eq(ok_n1 && n1 == "second", true, "items[1].name");
-        let meta_nid, ok_meta = toml::toml_get_table(doc, children[1], "meta");
+        let meta_nid, ok_meta = toml::get_table(doc, children[1], "meta");
         sub.assert_eq(ok_meta, true, "items[1].meta exists");
-        let cnt, ok_cnt = toml::toml_get_i64(doc, meta_nid, "count");
+        let cnt, ok_cnt = toml::get_i64(doc, meta_nid, "count");
         sub.assert_eq(ok_cnt && cnt == 42, true, "items[1].meta.count == 42");
     };
 }
 
 fn test_toml_fail_closed_rejections(t: lit::T&) {
     t.run("Rejects depth 9, dup keys, immutability violations, surrogates, datetimes, inf/nan") { sub =>
-        var doc = toml::TomlDoc { .. };
-        let lim = toml::TomlLimits { .. };
+        var doc = toml::Doc { .. };
+        let lim = toml::Limits { .. };
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a = [[[[[[[[[1]]]]]]]]]\n", lim),
-            toml::TomlError.DepthLimitExceeded,
+            toml::parse(doc, "a = [[[[[[[[[1]]]]]]]]]\n", lim),
+            toml::Error.DepthLimitExceeded,
             "depth 9 array rejected",
         );
         sub.assert_eq(doc.valid, false, "rolled back invalid doc");
         sub.assert_eq(doc.nodes.len, 0, "nodes cleared on rollback");
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a = {b={c={d={e={f={g={h={i=1}}}}}}}}\n", lim),
-            toml::TomlError.DepthLimitExceeded,
+            toml::parse(doc, "a = {b={c={d={e={f={g={h={i=1}}}}}}}}\n", lim),
+            toml::Error.DepthLimitExceeded,
             "depth 9 inline table rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "k = 1\nk = 2\n", lim),
-            toml::TomlError.DuplicateKey,
+            toml::parse(doc, "k = 1\nk = 2\n", lim),
+            toml::Error.DuplicateKey,
             "duplicate key rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "[a]\nx = 1\n[a]\ny = 2\n", lim),
-            toml::TomlError.TableRedefined,
+            toml::parse(doc, "[a]\nx = 1\n[a]\ny = 2\n", lim),
+            toml::Error.TableRedefined,
             "explicit table reopen rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a.b = 1\n[a]\nc = 2\n", lim),
-            toml::TomlError.TableRedefined,
+            toml::parse(doc, "a.b = 1\n[a]\nc = 2\n", lim),
+            toml::Error.TableRedefined,
             "dotted-sealed table header reopen rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "[a.b]\nx = 1\n[a]\nb.y = 2\n", lim),
-            toml::TomlError.TableImmutable,
+            toml::parse(doc, "[a.b]\nx = 1\n[a]\nb.y = 2\n", lim),
+            toml::Error.TableImmutable,
             "explicit subtable dotted reopen rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a = { b = 1 }\na.c = 2\n", lim),
-            toml::TomlError.TableImmutable,
+            toml::parse(doc, "a = { b = 1 }\na.c = 2\n", lim),
+            toml::Error.TableImmutable,
             "inline table dotted mutation rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "s = \"\\uD800\"\n", lim),
-            toml::TomlError.InvalidUnicodeScalar,
+            toml::parse(doc, "s = \"\\uD800\"\n", lim),
+            toml::Error.InvalidUnicodeScalar,
             "UTF-16 surrogate rejected",
         );
         sub.assert_eq(
-            toml::toml_parse(doc, "s = \"\\U00110000\"\n", lim),
-            toml::TomlError.InvalidUnicodeScalar,
+            toml::parse(doc, "s = \"\\U00110000\"\n", lim),
+            toml::Error.InvalidUnicodeScalar,
             "out-of-range scalar rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "d = 2026-12-26\n", lim),
-            toml::TomlError.UnsupportedDatetime,
+            toml::parse(doc, "d = 2026-12-26\n", lim),
+            toml::Error.UnsupportedDatetime,
             "local date rejected",
         );
         sub.assert_eq(
-            toml::toml_parse(doc, "d = 2026-12-26T10:00:00Z\n", lim),
-            toml::TomlError.UnsupportedDatetime,
+            toml::parse(doc, "d = 2026-12-26T10:00:00Z\n", lim),
+            toml::Error.UnsupportedDatetime,
             "offset datetime rejected",
         );
         sub.assert_eq(
-            toml::toml_parse(doc, "t = 12:30:00\n", lim),
-            toml::TomlError.UnsupportedDatetime,
+            toml::parse(doc, "t = 12:30:00\n", lim),
+            toml::Error.UnsupportedDatetime,
             "local time rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "x = inf\n", lim),
-            toml::TomlError.UnsupportedFloatSpecial,
+            toml::parse(doc, "x = inf\n", lim),
+            toml::Error.UnsupportedFloatSpecial,
             "inf rejected",
         );
         sub.assert_eq(
-            toml::toml_parse(doc, "x = -nan\n", lim),
-            toml::TomlError.UnsupportedFloatSpecial,
+            toml::parse(doc, "x = -nan\n", lim),
+            toml::Error.UnsupportedFloatSpecial,
             "-nan rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "\xEF\xBB\xBFa = 1\n", lim),
-            toml::TomlError.InvalidUtf8,
+            toml::parse(doc, "\xEF\xBB\xBFa = 1\n", lim),
+            toml::Error.InvalidUtf8,
             "UTF-8 BOM rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a = \"hi\x07\"\n", lim),
-            toml::TomlError.ControlChar,
+            toml::parse(doc, "a = \"hi\x07\"\n", lim),
+            toml::Error.ControlChar,
             "control byte rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "a = { b = 1, }\n", lim),
-            toml::TomlError.SyntaxError,
+            toml::parse(doc, "a = { b = 1, }\n", lim),
+            toml::Error.SyntaxError,
             "inline table trailing comma rejected",
         );
 
         sub.assert_eq(
-            toml::toml_parse(doc, "n = 9223372036854775808\n", lim),
-            toml::TomlError.NumberOverflow,
+            toml::parse(doc, "n = 9223372036854775808\n", lim),
+            toml::Error.NumberOverflow,
             "i64 positive overflow rejected",
         );
     };
@@ -265,55 +265,62 @@ fn test_toml_json_bridge_equivalence(t: lit::T&) {
         toml_src.append("id = \"a\"\n");
         toml_src.append("nums = [1, 2, 3]\n");
 
-        var d1 = toml::TomlDoc { .. };
-        var d2 = toml::TomlDoc { .. };
-        let lim = toml::TomlLimits { .. };
-        sub.assert_eq(toml::toml_parse(d1, toml_src[..], lim), toml::TomlError.Ok, "toml_parse ok");
+        var d1 = toml::Doc { .. };
+        var d2 = toml::Doc { .. };
+        let lim = toml::Limits { .. };
+        sub.assert_eq(toml::parse(d1, toml_src[..], lim), toml::Error.Ok, "toml_parse ok");
 
         var j1: u8[>..] = [];
         sub.assert_eq(
-            toml::toml_doc_to_canonical_json(d1, j1),
-            toml::TomlError.Ok,
+            toml::to_canonical_json(d1, j1),
+            toml::Error.Ok,
             "canonical json 1 ok",
         );
         sub.assert_eq(
-            toml::json_to_toml_doc(d2, j1[..], lim),
-            toml::TomlError.Ok,
+            toml::parse_json(d2, j1[..], lim),
+            toml::Error.Ok,
             "json_to_toml_doc ok",
         );
 
         var j2: u8[>..] = [];
         sub.assert_eq(
-            toml::toml_doc_to_canonical_json(d2, j2),
-            toml::TomlError.Ok,
+            toml::to_canonical_json(d2, j2),
+            toml::Error.Ok,
             "canonical json 2 ok",
         );
         sub.assert_eq(j1[..] == j2[..], true, "TOML -> JSON -> TomlDoc -> JSON byte-identical");
 
         // Surrogate pair in JSON string unescapes cleanly.
         sub.assert_eq(
-            toml::json_to_toml_doc(d2, "{\"emoji\": \"\\uD83D\\uDE00\"}", lim),
-            toml::TomlError.Ok,
+            toml::parse_json(d2, "{\"emoji\": \"\\uD83D\\uDE00\"}", lim),
+            toml::Error.Ok,
             "JSON surrogate pair decoded",
         );
-        let emo, ok_emo = toml::toml_get_str(d2, 0, "emoji");
+        let emo, ok_emo = toml::get_str(d2, 0, "emoji");
         sub.assert_eq(ok_emo && emo == "\xF0\x9F\x98\x80", true, "emoji matches UTF-8");
 
+        let cid, ok_c = toml::get_child(d2, 0, "emoji");
+        sub.assert_eq(ok_c && cid != toml::NODE_NONE, true, "get_child returns valid node id");
+        sub.assert_eq(toml::node_key(d2, cid) == "emoji", true, "node_key matches");
+        let nstr, ok_ns = toml::node_str(d2, cid);
+        sub.assert_eq(ok_ns && nstr == "\xF0\x9F\x98\x80", true, "node_str matches");
+        sub.assert_eq(toml::error_name(toml::Error.Ok) == "Ok", true, "error_name works");
+
         sub.assert_eq(
-            toml::json_to_toml_doc(d2, "{\"a\": null}", lim),
-            toml::TomlError.NullNotAllowed,
+            toml::parse_json(d2, "{\"a\": null}", lim),
+            toml::Error.NullNotAllowed,
             "JSON null rejected",
         );
 
         sub.assert_eq(
-            toml::json_to_toml_doc(d2, "{\"a\": 1, \"a\": 2}", lim),
-            toml::TomlError.DuplicateKey,
+            toml::parse_json(d2, "{\"a\": 1, \"a\": 2}", lim),
+            toml::Error.DuplicateKey,
             "duplicate JSON key rejected",
         );
 
         sub.assert_eq(
-            toml::json_to_toml_doc(d2, "{\"a\":[[[[[[[[1]]]]]]]]}", lim),
-            toml::TomlError.DepthLimitExceeded,
+            toml::parse_json(d2, "{\"a\":[[[[[[[[1]]]]]]]]}", lim),
+            toml::Error.DepthLimitExceeded,
             "depth 9 JSON rejected",
         );
     };
